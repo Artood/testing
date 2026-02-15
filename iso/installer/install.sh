@@ -22,6 +22,10 @@ myLSB_STABLE_SUPPORTED="bullseye"
 myLSB_TESTING_SUPPORTED="stable"
 myREMOTESITES="https://hub.docker.com https://github.com https://pypi.python.org https://debian.org https://listbot.sicherheitstacho.eu"
 myPREINSTALLPACKAGES="aria2 apache2-utils cracklib-runtime curl dialog figlet fuse grc libcrack2 libpq-dev lsb-release net-tools software-properties-common toilet"
+
+# NEW: scan prefix/target (only for non-sensor flavors, asked via dialog later)
+myCONF_SCAN_PREFIX=""
+
 if [ -f "../../packages.txt" ];
   then myINSTALLPACKAGESFILE="../../packages.txt"
 elif [ -f "/opt/tpot/packages.txt" ];
@@ -337,7 +341,7 @@ if [ "$myTPOT_DEPLOYMENT_TYPE" == "user" ];
     while [ 1 != 2 ]
       do
         read -s -n 1 -p "Continue [y/n]? " mySELECT
-	echo
+        echo
         case "$mySELECT" in
           [y,Y])
             break
@@ -404,19 +408,19 @@ for i in "$@"
         echo "Usage: $0 <options>"
         echo
         echo "--conf=<Path to \"tpot.conf\">"
-	echo "  Use this if you want to automatically deploy a T-Pot instance (--type=auto implied)."
+        echo "  Use this if you want to automatically deploy a T-Pot instance (--type=auto implied)."
         echo "  A configuration example is available in \"tpotce/iso/installer/tpot.conf.dist\"."
         echo
         echo "--type=<[user, auto, iso]>"
-	echo "  user, use this if you want to manually install a T-Pot on a Debian (Stable) machine."
+        echo "  user, use this if you want to manually install a T-Pot on a Debian (Stable) machine."
         echo "  auto, implied if a configuration file is passed as an argument for automatic deployment."
         echo "  iso, use this if you are a T-Pot developer and want to install a T-Pot from a pre-compiled iso."
         echo
-	exit
+        exit
       ;;
       *)
         echo "$myINFO"
-	exit
+        exit
       ;;
     esac
   done
@@ -435,7 +439,7 @@ if [ -s "$myTPOT_CONF_FILE" ] && [ "$myTPOT_CONF_FILE" != "" ];
       then
         source "$myTPOT_CONF_FILE"
       else
-	echo "Aborting. Config file \"$myTPOT_CONF_FILE\" not a T-Pot configuration file."
+        echo "Aborting. Config file \"$myTPOT_CONF_FILE\" not a T-Pot configuration file."
         exit
       fi
   elif ! [ -s "$myTPOT_CONF_FILE" ] && [ "$myTPOT_CONF_FILE" != "" ];
@@ -540,6 +544,32 @@ if [ "$myTPOT_DEPLOYMENT_TYPE" == "iso" ] || [ "$myTPOT_DEPLOYMENT_TYPE" == "use
   #  "MEDICAL" "Dicompot, Medpot, ELK, NSM & Tools" \
   #  "MINI" "Same as Standard with focus on qHoneypots" \
   #  "SENSOR" "Just Honeypots & NSM" 3>&1 1>&2 2>&3 3>&-)
+fi
+
+# NEW: ask scan prefix/target only for NON-sensor flavors (NOT SENSOR, NOT HIVE_SENSOR)
+if [ "$myTPOT_DEPLOYMENT_TYPE" == "iso" ] || [ "$myTPOT_DEPLOYMENT_TYPE" == "user" ];
+  then
+    if [ "$myCONF_TPOT_FLAVOR" != "SENSOR" ] && [ "$myCONF_TPOT_FLAVOR" != "HIVE_SENSOR" ];
+      then
+        while [ 1 != 2 ];
+          do
+            myCONF_SCAN_PREFIX=$(dialog --keep-window --backtitle "$myBACKTITLE" \
+              --title "[ Enter scan prefix/target for masscan ]" \
+              --inputbox "\nExamples:\n  192.168.0.0/24\n  10.0.0.1-10.0.0.254\n  172.16.0.0/16\n\nScan target/prefix:" 17 70 3>&1 1>&2 2>&3 3>&-)
+
+            # sanitize (no spaces, allow common masscan target chars)
+            myCONF_SCAN_PREFIX=$(echo "$myCONF_SCAN_PREFIX" | tr -cd "[:alnum:].:/,_-")
+
+            dialog --keep-window --backtitle "$myBACKTITLE" --title "[ Your scan prefix/target is ]" \
+              --yesno "\n$myCONF_SCAN_PREFIX" 7 70
+            myOK=$?
+
+            if [ "$myOK" = "0" ] && [ "$myCONF_SCAN_PREFIX" != "" ];
+              then
+                break
+            fi
+          done
+    fi
 fi
 
 # Let's ask for a secure tsec password if installation type is iso
@@ -652,7 +682,7 @@ if [ "$myTPOT_DEPLOYMENT_TYPE" == "iso" ] || [ "$myTPOT_DEPLOYMENT_TYPE" == "use
               myCONF_WEB_PW2="pass2"
             fi
           fi
-        done       
+        done
       TELEGRAM_BOT_ID=$(dialog --keep-window --backtitle "$myBACKTITLE" --title "[ Enter Telegram Bot ID ]" --inputbox "\nTelegram Bot ID" 9 50 3>&1 1>&2 2>&3 3>&-)
       TELEGRAM_API_KEY=$(dialog --keep-window --backtitle "$myBACKTITLE" --title "[ Enter Telegram API Key ]" --inputbox "\nTelegram API Key" 9 50 3>&1 1>&2 2>&3 3>&-)
       TELEGRAM_CHAT_ID=$(dialog --keep-window --backtitle "$myBACKTITLE" --title "[ Enter Telegram Chat ID ]" --inputbox "\nTelegram Chat ID" 9 50 3>&1 1>&2 2>&3 3>&-)
@@ -660,7 +690,6 @@ if [ "$myTPOT_DEPLOYMENT_TYPE" == "iso" ] || [ "$myTPOT_DEPLOYMENT_TYPE" == "use
       EMAIL_USER=$(dialog --keep-window --backtitle "$myBACKTITLE" --title "[ Enter Username ]" --inputbox "\nUsername" 9 50 3>&1 1>&2 2>&3 3>&-)
       EMAIL_PASSWORD=$(dialog --keep-window --backtitle "$myBACKTITLE" --title "[ Enter Password ]" --inputbox "\nPassword" 9 50 3>&1 1>&2 2>&3 3>&-)
       EMAIL_TO=$(dialog --keep-window --backtitle "$myBACKTITLE" --title "[ Enter Email ]" --inputbox "\nEmail From" 9 50 3>&1 1>&2 2>&3 3>&-)
-
     fi
 fi
 
@@ -961,7 +990,30 @@ systemctl restart console-setup.service
 
 ./si.sh
 
-(crontab -l 2>/dev/null; echo "00 07 * * * /usr/bin/python3 /opt/tpot/bin/top_10_ip.py") | crontab -
+# NEW: extra cron only if NOT sensor (SENSOR / HIVE_SENSOR)
+if [ "$myCONF_TPOT_FLAVOR" != "SENSOR" ] && [ "$myCONF_TPOT_FLAVOR" != "HIVE_SENSOR" ];
+  then
+    # Root crontab: top_10_ip.py (no duplicates)
+    (crontab -u root -l 2>/dev/null | grep -vF "/opt/tpot/bin/top_10_ip.py";
+     echo "00 07 * * * /usr/bin/python3 /opt/tpot/bin/top_10_ip.py") | crontab -u root -
+
+    # /etc/cron.d/service_scan (every 15 minutes)
+    if [ "$myCONF_SCAN_PREFIX" != "" ];
+      then
+        cat > /etc/cron.d/service_scan <<'EOF'
+SHELL=/bin/bash
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+SCAN_PREFIX=__SCAN_PREFIX__
+*/15 * * * * root /bin/bash -lc "/usr/bin/masscan --top-ports 1000 $SCAN_PREFIX --rate=10000 -oJ /home/hiveadmin/scan.json && cd /home/hiveadmin && /usr/bin/python3 service_parce.py && cd /home/hiveadmin/t_services && /usr/bin/python3 service_parce.py"
+EOF
+        sed -i "s|__SCAN_PREFIX__|$myCONF_SCAN_PREFIX|g" /etc/cron.d/service_scan
+        chown root:root /etc/cron.d/service_scan
+        chmod 644 /etc/cron.d/service_scan
+        systemctl restart cron 2>/dev/null || true
+      else
+        echo "### SCAN_PREFIX is empty, skipping /etc/cron.d/service_scan" >&2
+    fi
+fi
 
 if [ "$myTPOT_DEPLOYMENT_TYPE" == "auto" ];
   then
